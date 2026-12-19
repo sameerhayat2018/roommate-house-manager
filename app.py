@@ -4,6 +4,7 @@ import pandas as pd
 import sqlite3
 from datetime import datetime, date
 import calendar
+import psycopg2
 
 DB = "house_records.db"
 
@@ -15,10 +16,40 @@ st.set_page_config(
 )
 
 # ---------- DATABASE ----------
+# If Supabase details exist in the secrets, use Supabase (online).
+# Otherwise use the local file house_records.db.
+try:
+    PG = dict(st.secrets["database"])
+except Exception:
+    PG = None
+
+class PGConn:
+    def __init__(self):
+        self.con = psycopg2.connect(
+            host=PG["host"], port=int(PG["port"]), dbname=PG["dbname"],
+            user=PG["user"], password=PG["password"], sslmode="require"
+        )
+    def __enter__(self):
+        return self
+    def __exit__(self, et, ev, tb):
+        if et:
+            self.con.rollback()
+        else:
+            self.con.commit()
+        self.con.close()
+    def execute(self, sql, params=()):
+        cur = self.con.cursor()
+        cur.execute(sql.replace("?", "%s"), params)
+        return cur
+
 def connect():
+    if PG:
+        return PGConn()
     return sqlite3.connect(DB, check_same_thread=False)
 
 def setup():
+    if PG:
+        return  # tables already created in Supabase
     with connect() as con:
         con.execute("""
             CREATE TABLE IF NOT EXISTS records (
@@ -54,7 +85,6 @@ def setup():
                 "ALTER TABLE roommates ADD COLUMN active INTEGER DEFAULT 1"
             )
 
-        # Add the four names you supplied if they are not already present
         for name in ["Nabeel", "Shive G", "Sameer", "Rohit Kumar"]:
             con.execute(
                 "INSERT OR IGNORE INTO roommates (name, active) VALUES (?, 1)",
@@ -75,10 +105,12 @@ def get_people(active=True):
 
 def get_records():
     with connect() as con:
-        return pd.read_sql_query(
-            "SELECT * FROM records ORDER BY date DESC, time DESC",
-            con
+        cur = con.execute(
+            "SELECT * FROM records ORDER BY date DESC, time DESC"
         )
+        cols = [d[0] for d in cur.description]
+        rows = cur.fetchall()
+    return pd.DataFrame(rows, columns=cols)
 
 def save_record(task, person, details):
     now = datetime.now()
