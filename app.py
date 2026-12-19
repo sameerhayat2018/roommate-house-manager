@@ -2,7 +2,15 @@
 import streamlit as st
 import pandas as pd
 import sqlite3
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
+try:
+    from zoneinfo import ZoneInfo
+    TZ = ZoneInfo("Europe/Vienna")
+except Exception:
+    TZ = timezone(timedelta(hours=1))
+
+def local_now():
+    return datetime.now(TZ)
 import calendar
 import psycopg2
 
@@ -113,7 +121,7 @@ def get_records():
     return pd.DataFrame(rows, columns=cols)
 
 def save_record(task, person, details):
-    now = datetime.now()
+    now = local_now()
     with connect() as con:
         con.execute("""
             INSERT INTO records (task, person, details, date, time, month)
@@ -240,7 +248,7 @@ def record_form(task, details_label, choices):
 if page == "🏠 Overview":
     heading("🏠 House Dashboard", "Your shared home · Monthly overview")
 
-    today_month = date.today().strftime("%Y-%m")
+    today_month = local_now().date().strftime("%Y-%m")
     month_df = records_for_month(df, today_month)
 
     cooking = len(month_df[month_df["task"] == "Cooking"]) if not month_df.empty else 0
@@ -374,7 +382,7 @@ elif page == "📊 Monthly Summary":
     months = sorted(
         df["month"].dropna().unique().tolist(), reverse=True
     ) if not df.empty else []
-    current = date.today().strftime("%Y-%m")
+    current = local_now().date().strftime("%Y-%m")
     if current not in months:
         months.insert(0, current)
 
